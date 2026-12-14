@@ -1,0 +1,28 @@
+# Build outputs
+build/
+out/
+cmake-build-*/
+
+# IDE & local tooling
+.vs/
+.vscode/
+.zcode/
+*.user
+*.suo
+*.sln.docstates
+*.log
+
+# Compiled binaries & debug artifacts
+*.exe
+*.dll
+*.lib
+*.obj
+*.pdb
+*.ilk
+*.exp
+
+# Local config & OS junk
+*.ini
+Thumbs.db
+Desktop.ini
+.DS_Store
