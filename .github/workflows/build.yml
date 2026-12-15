@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: windows-2022
 
     steps:
       - name: Checkout repository
@@ -27,6 +27,17 @@ jobs:
       - name: Run CTest
         run: ctest --test-dir build -C Release --output-on-failure
 
+      - name: Check version and prepare release notes
+        run: |
+          $version = (Get-Item build/Release/BeijingClock.exe).VersionInfo.ProductVersion
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Tag $env:GITHUB_REF_NAME does not match executable version $version"
+          }
+          $entries = (Get-Content CHANGELOG.md -Raw -Encoding utf8) -split '(?m)^## '
+          $entry = $entries | Where-Object { $_.StartsWith("[$version] ") } | Select-Object -First 1
+          if (!$entry) { throw "Missing CHANGELOG.md entry for $version" }
+          ($entry -split '\r?\n', 2)[1].Trim() | Set-Content build/release-notes.md -Encoding utf8
+
       - name: Upload executable artifact
         uses: actions/upload-artifact@v4
         with:
@@ -38,5 +49,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "${{ github.ref_name }}"
-          gh release create $tag build/Release/BeijingClock.exe --title "Beijing Clock $tag" --generate-notes
+          $tag = $env:GITHUB_REF_NAME
+          gh release create $tag build/Release/BeijingClock.exe --verify-tag --title "Beijing Clock $tag" --notes-file build/release-notes.md

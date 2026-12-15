@@ -14,10 +14,12 @@
 #include "lunar_calendar.h"
 #include "resource.h"
 #include "taskbar_clock.h"
+#include "ui_motion.h"
 #include "version.h"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdlib>
 #include <optional>
 #include <string>
@@ -149,15 +151,65 @@ struct SettingsDraft {
 SettingsDraft g_draft{};
 Theme g_saved_theme{Theme::Dark};
 Language g_saved_language{Language::Chinese};
-int g_settings_hover_id{0};
 bool g_calendar_tracking_mouse{false};
+
+constexpr UINT_PTR kMotionTimer = 4;
+constexpr int kCellId = 70;
+constexpr int kFooterId = 40;
+enum CalendarHit { Close = 1, Settings, Year, Month, Previous, Next, FooterSettings };
+
+struct CalendarMotion {
+    int hover_id{};
+    std::array<Transition, kCellId + 42> highlights{};
+    std::array<Transition, 8> switches{};
+    Transition language, theme, weekday, click_action;
+    Transition opening, page, selection;
+    int direction{};
+
+    float hover(MotionFrame& frame, int id) {
+        return highlights[id].sample(frame, hover_id == id ? 1.0f : 0.0f, 130);
+    }
+};
+
+CalendarMotion g_ui;
+Transition g_clock_highlight;
+
+bool animations_enabled() {
+    BOOL enabled = TRUE;
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0);
+    return enabled != FALSE;
+}
+
+bool g_animations_enabled = animations_enabled();
+
+struct MotionTimer {
+    bool armed{};
+
+    void update(HWND hwnd, bool running) {
+        const bool needed = running && IsWindowVisible(hwnd);
+        if (needed == armed) return;
+        if (needed) armed = SetTimer(hwnd, kMotionTimer, 16, nullptr) != 0;
+        else {
+            KillTimer(hwnd, kMotionTimer);
+            armed = false;
+        }
+    }
+};
+
+MotionTimer g_calendar_timer, g_clock_timer;
+
+COLORREF mix(COLORREF a, COLORREF b, float t) {
+    const auto channel = [t](int x, int y) { return std::lround(x + (y - x) * t); };
+    return RGB(channel(GetRValue(a), GetRValue(b)), channel(GetGValue(a), GetGValue(b)),
+               channel(GetBValue(a), GetBValue(b)));
+}
 
 const Palette& palette() {
     static constexpr Palette dark{
         RGB(34, 35, 39), RGB(245, 245, 247), RGB(222, 224, 230), RGB(148, 152, 162),
         RGB(72, 190, 240), RGB(18, 24, 28), RGB(54, 56, 62), RGB(76, 78, 86), RGB(62, 64, 72),
         RGB(35, 48, 37), RGB(70, 86, 72), RGB(255, 255, 255), RGB(200, 215, 205),
-        RGB(46, 62, 52), RGB(84, 116, 94), RGB(48, 50, 56), RGB(72, 74, 82), RGB(225, 225, 225),
+        RGB(39, 55, 66), RGB(58, 91, 108), RGB(48, 50, 56), RGB(72, 74, 82), RGB(225, 225, 225),
         RGB(88, 90, 98), RGB(240, 82, 82), RGB(255, 170, 90), RGB(72, 190, 240), RGB(96, 96, 96),
         RGB(44, 46, 51), RGB(64, 66, 74), RGB(32, 33, 37), RGB(76, 78, 88),
         RGB(58, 60, 68), RGB(96, 204, 248),
@@ -166,7 +218,7 @@ const Palette& palette() {
         RGB(246, 247, 250), RGB(24, 26, 30), RGB(62, 66, 74), RGB(126, 130, 142),
         RGB(24, 132, 210), RGB(255, 255, 255), RGB(234, 236, 242), RGB(208, 212, 220), RGB(214, 218, 226),
         RGB(245, 247, 246), RGB(200, 210, 204), RGB(24, 28, 26), RGB(64, 82, 70),
-        RGB(214, 234, 222), RGB(120, 170, 138), RGB(234, 236, 242), RGB(208, 212, 220), RGB(40, 40, 46),
+        RGB(226, 240, 253), RGB(166, 205, 239), RGB(234, 236, 242), RGB(208, 212, 220), RGB(40, 40, 46),
         RGB(178, 182, 192), RGB(214, 64, 64), RGB(212, 126, 48), RGB(24, 132, 210), RGB(160, 160, 170),
         RGB(255, 255, 255), RGB(220, 224, 232), RGB(247, 248, 251), RGB(196, 202, 212),
         RGB(238, 240, 246), RGB(36, 148, 224),
@@ -799,7 +851,7 @@ void set_settings_view(bool enabled, bool save_on_exit) {
         }
     }
     g_settings_view = enabled;
-    g_settings_hover_id = 0;
+    g_ui = {};
     ensure_calendar_controls();
     const int visibility = enabled ? SW_SHOW : SW_HIDE;
     for (HWND control : settings_controls()) {
@@ -931,9 +983,12 @@ void show_calendar() {
         g_view_month = today.month;
     }
     if (g_selected_date.year == 0) g_selected_date = today;
+    g_ui = {};
+    if (!g_settings_view) g_ui.opening.reset(0);
     g_suppress_calendar_deactivate = true;
     SetWindowPos(g_calendar, HWND_TOPMOST, x, y, width, height, SWP_SHOWWINDOW | SWP_NOACTIVATE);
     InvalidateRect(g_calendar, nullptr, TRUE);
+    InvalidateRect(g_clock, nullptr, FALSE);
     if (g_settings_view) SetFocus(g_date_edit);
     else SetForegroundWindow(g_calendar);
     g_suppress_calendar_deactivate = false;
@@ -942,10 +997,8 @@ void show_calendar() {
 void hide_calendar() {
     if (g_calendar) ShowWindow(g_calendar, SW_HIDE);
     if (!g_clock) return;
-    if (g_settings.cover_system_clock) {
-        InvalidateRect(g_clock, nullptr, FALSE);
-        return;
-    }
+    InvalidateRect(g_clock, nullptr, FALSE);
+    if (g_settings.cover_system_clock) return;
     if (g_settings.dock == DockSide::None || !g_expanded) return;
     POINT cursor{};
     RECT clock_rect{};
@@ -957,6 +1010,14 @@ void hide_calendar() {
     }
 }
 
+void reveal_page(int direction = 0) {
+    g_ui.direction = direction;
+    g_ui.page.reset(0);
+    if (g_ui.hover_id >= kCellId || g_ui.hover_id == Year || g_ui.hover_id == Month) g_ui.hover_id = 0;
+    std::fill(g_ui.highlights.begin() + kCellId, g_ui.highlights.end(), Transition{});
+    InvalidateRect(g_calendar, nullptr, FALSE);
+}
+
 void change_month(int amount) {
     if (g_calendar_mode != CalendarMode::Days) return;
     int month = static_cast<int>(g_view_month) + amount;
@@ -965,7 +1026,7 @@ void change_month(int amount) {
     if (month > 12) { month = 1; ++year; }
     g_view_year = year;
     g_view_month = static_cast<unsigned>(month);
-    InvalidateRect(g_calendar, nullptr, TRUE);
+    reveal_page(amount);
 }
 
 void shift_view(int amount) {
@@ -977,7 +1038,7 @@ void shift_view(int amount) {
         change_month(amount);
         return;
     }
-    InvalidateRect(g_calendar, nullptr, TRUE);
+    reveal_page(amount);
 }
 
 void draw_text(HDC dc, const wchar_t* text, RECT rect, COLORREF color, int size,
@@ -1012,6 +1073,14 @@ CalendarLayout calendar_layout() {
 
 constexpr RECT kCloseButtonRect{344, 16, 382, 52};
 constexpr RECT kSettingsButtonRect{300, 16, 338, 52};
+constexpr RECT kChevronLeft{304, 82, 340, 124};
+constexpr RECT kChevronRight{350, 82, 386, 124};
+constexpr RECT kFooterPills[4] = {{14, 474, 90, 510}, {94, 474, 170, 510}, {174, 474, 250, 510}, {254, 474, 330, 510}};
+constexpr RECT kFooterSettingsPill{334, 474, 386, 510};
+constexpr int kPickerLeft = 18;
+constexpr int kPickerTop = 152;
+constexpr int kPickerWidth = (kCalendarWidth - kPickerLeft - 14) / 3;
+constexpr int kPickerHeight = 66;
 constexpr RECT kSettingsCloseRect{408, 13, 442, 47};
 constexpr RECT kLangPillRect{224, 15, 396, 43};
 constexpr RECT kThemePillRect{32, 320, 176, 348};
@@ -1032,43 +1101,46 @@ bool pt_in_rect_dip(RECT r, int x, int y) {
     return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
 }
 
-void draw_round_box(HDC dc, RECT rect, int radius, COLORREF fill, COLORREF edge) {
-    HBRUSH brush = CreateSolidBrush(fill);
-    HPEN pen = CreatePen(PS_SOLID, 1, edge);
-    HGDIOBJ old_brush = SelectObject(dc, brush);
-    HGDIOBJ old_pen = SelectObject(dc, pen);
-    RoundRect(dc, rect.left, rect.top, rect.right, rect.bottom, radius, radius);
-    SelectObject(dc, old_brush);
-    SelectObject(dc, old_pen);
-    DeleteObject(brush);
-    DeleteObject(pen);
-}
-
 void draw_segmented_control(HDC dc, RECT rect, const std::vector<std::wstring>& items,
-                            int selected, int hover_base, int hover_id, const Palette& p,
+                            int selected, int hover_base, MotionFrame& frame, Transition& slide,
                             bool disabled = false) {
+    const auto& p = palette();
     draw_round_box(dc, rect, 8, p.input_bg, p.input_edge);
     const int count = static_cast<int>(items.size());
     if (count <= 0) return;
     const int total_w = rect.right - rect.left - 4;
-    const int seg_w = total_w / count;
+    const float seg_w = static_cast<float>(total_w) / count;
+    const auto segment = [&](float index) -> RECT {
+        const int left = rect.left + 2;
+        return {left + std::lround(index * seg_w), rect.top + 2,
+                left + std::lround((index + 1) * seg_w), rect.bottom - 2};
+    };
+    const float position = slide.sample(frame, static_cast<float>(selected), 175);
     for (int i = 0; i < count; ++i) {
-        const int seg_left = rect.left + 2 + i * seg_w;
-        const int seg_right = (i == count - 1) ? (rect.right - 2) : (seg_left + seg_w);
-        const RECT seg{seg_left, rect.top + 2, seg_right, rect.bottom - 2};
-        const bool active = (i == selected);
-        const bool hovered = !disabled && (hover_id == hover_base + i);
-        if (active) {
-            const COLORREF active_bg = disabled ? p.toggle_off : p.accent;
-            draw_round_box(dc, seg, 6, active_bg, active_bg);
-        } else if (hovered) {
-            draw_round_box(dc, seg, 6, p.hover_bg, p.hover_bg);
+        const float hover = g_ui.hover(frame, hover_base + i);
+        if (!disabled && hover > 0) {
+            const COLORREF bg = mix(p.input_bg, p.hover_bg, hover);
+            draw_round_box(dc, segment(static_cast<float>(i)), 6, bg, bg);
         }
-        const COLORREF text_color = disabled ? p.muted : (active ? p.accent_text : p.secondary);
-        draw_text(dc, items[static_cast<std::size_t>(i)].c_str(), seg,
-                  text_color, 12,
-                  active ? FW_SEMIBOLD : FW_NORMAL, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
+    const RECT indicator = segment(position);
+    const COLORREF bg = disabled ? p.toggle_off : p.accent;
+    draw_round_box(dc, indicator, 6, bg, bg);
+    // Clip the contrasting text to the moving highlight, including between labels.
+    auto labels = [&](COLORREF color) {
+        for (int i = 0; i < count; ++i) {
+            draw_text(dc, items[i].c_str(), segment(static_cast<float>(i)), color, 12,
+                      i == selected ? FW_SEMIBOLD : FW_NORMAL, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
+    };
+    const int saved = SaveDC(dc);
+    ExcludeClipRect(dc, indicator.left, indicator.top, indicator.right, indicator.bottom);
+    labels(disabled ? p.muted : p.secondary);
+    RestoreDC(dc, saved);
+    const int active = SaveDC(dc);
+    IntersectClipRect(dc, indicator.left, indicator.top, indicator.right, indicator.bottom);
+    labels(disabled ? p.text : p.accent_text);
+    RestoreDC(dc, active);
 }
 
 int hit_test_settings(int x, int y) {
@@ -1092,6 +1164,7 @@ int hit_test_settings(int x, int y) {
         return x < mid ? 60 : 61;
     }
     for (int i = 0; i < 8; ++i) {
+        if (i == 1 && !g_draft.cover_system_clock) continue;
         if (pt_in_rect_dip(settings_toggle_rect(i), x, y)) return 40 + i;
     }
     if (pt_in_rect_dip(kBackPillRect, x, y)) return 50;
@@ -1099,28 +1172,48 @@ int hit_test_settings(int x, int y) {
     return 0;
 }
 
-void draw_header_button(HDC dc, RECT rect, bool hovered = false) {
-    const auto& p = palette();
-    draw_round_box(dc, rect, 8, hovered ? p.hover_bg : p.button_bg, p.button_edge);
+int hit_test_calendar(int x, int y) {
+    if (pt_in_rect_dip(kCloseButtonRect, x, y)) return Close;
+    if (pt_in_rect_dip(kSettingsButtonRect, x, y)) return Settings;
+    if (pt_in_rect_dip(kChevronLeft, x, y)) return Previous;
+    if (pt_in_rect_dip(kChevronRight, x, y)) return Next;
+    if (g_calendar_mode != CalendarMode::Days) {
+        if (x < kPickerLeft || y < kPickerTop) return 0;
+        const int col = (x - kPickerLeft) / kPickerWidth;
+        const int row = (y - kPickerTop) / kPickerHeight;
+        return col < 3 && row < 4 ? kCellId + row * 3 + col : 0;
+    }
+    if (pt_in_rect_dip(g_year_hit, x, y)) return Year;
+    if (pt_in_rect_dip(g_month_hit, x, y)) return Month;
+    if (pt_in_rect_dip(kFooterSettingsPill, x, y)) return FooterSettings;
+    for (int i = 0; i < 4; ++i) {
+        if (pt_in_rect_dip(kFooterPills[i], x, y)) return kFooterId + i;
+    }
+    const auto layout = calendar_layout();
+    const int col = layout.column_at(x);
+    const int row = layout.row_at(y);
+    if (y < layout.rows_y || col < 0 || col >= 7 || row >= 6) return 0;
+    const int index = row * 7 + col;
+    if (!g_settings.calendar.show_adjacent_days &&
+        !make_calendar(g_view_year, g_view_month, g_settings.calendar)[index].in_displayed_month) return 0;
+    return kCellId + index;
 }
 
-void draw_calendar(HDC dc) {
-    set_dc_layout(dc, g_calendar_dpi);
+void draw_header_button(HDC dc, RECT rect, float hover) {
     const auto& p = palette();
-    RECT client{0, 0, g_settings_view ? kSettingsWidth : kCalendarWidth,
-                g_settings_view ? kSettingsHeight : kCalendarHeight};
-    HBRUSH background = CreateSolidBrush(p.background);
-    FillRect(dc, &client, background);
-    DeleteObject(background);
-    SetBkMode(dc, TRANSPARENT);
+    draw_round_box(dc, rect, 8, mix(p.button_bg, p.hover_bg, hover), mix(p.button_edge, p.accent, hover * 0.6f));
+}
+
+void draw_calendar_content(HDC dc, MotionFrame& frame) {
+    const auto& p = palette();
 
     if (g_settings_view) {
         draw_text(dc, label(Label::Settings).c_str(), {20, 12, 130, 46}, p.text, 20, FW_SEMIBOLD);
         draw_text(dc, L"v" BEIJING_CLOCK_VERSION_WSTRING,
                   {is_chinese() ? 70 : 108, 17, 212, 44}, p.muted, 12, FW_NORMAL);
         draw_segmented_control(dc, kLangPillRect, {label(Label::Chinese), label(Label::English)},
-                               g_draft.language == Language::Chinese ? 0 : 1, 10, g_settings_hover_id, p);
-        draw_header_button(dc, kSettingsCloseRect, g_settings_hover_id == 1);
+                               g_draft.language == Language::Chinese ? 0 : 1, 10, frame, g_ui.language);
+        draw_header_button(dc, kSettingsCloseRect, g_ui.hover(frame, 1));
         draw_icon_close(dc, kSettingsCloseRect, p.text, 1.7f);
 
         HPEN top_div = CreatePen(PS_SOLID, 1, p.divider);
@@ -1148,12 +1241,12 @@ void draw_calendar(HDC dc) {
         draw_text(dc, label(Label::ThemeMode).c_str(), {32, 300, 176, 316}, p.secondary, 12, FW_SEMIBOLD);
         draw_text(dc, label(Label::ClockWeekday).c_str(), {190, 300, 428, 316}, p.secondary, 12, FW_SEMIBOLD);
         draw_segmented_control(dc, kThemePillRect, {label(Label::ThemeDark), label(Label::ThemeLight)},
-                               g_draft.theme == Theme::Dark ? 0 : 1, 20, g_settings_hover_id, p);
+                               g_draft.theme == Theme::Dark ? 0 : 1, 20, frame, g_ui.theme);
         const std::wstring wk_off = is_chinese() ? L"不显示" : L"Off";
         const std::wstring wk_short = is_chinese() ? L"简短" : L"Short";
         const std::wstring wk_long = is_chinese() ? L"完整" : L"Full";
         const int wk_sel = g_draft.weekday == WeekdayMode::Off ? 0 : g_draft.weekday == WeekdayMode::Short ? 1 : 2;
-        draw_segmented_control(dc, kWeekdayPillRect, {wk_off, wk_short, wk_long}, wk_sel, 30, g_settings_hover_id, p);
+        draw_segmented_control(dc, kWeekdayPillRect, {wk_off, wk_short, wk_long}, wk_sel, 30, frame, g_ui.weekday);
         draw_text(dc, label(Label::WeekStart).c_str(), {32, 366, 176, 396}, p.secondary, 13, FW_SEMIBOLD);
 
         // Card 3: Display & System toggles
@@ -1173,16 +1266,18 @@ void draw_calendar(HDC dc) {
         for (int i = 0; i < 8; ++i) {
             const RECT tile = settings_toggle_rect(i);
             const bool disabled = (i == 1 && !g_draft.cover_system_clock);
-            if (!disabled && g_settings_hover_id == 40 + i) {
-                draw_round_box(dc, tile, 7, p.hover_bg, p.hover_bg);
+            const float hover = g_ui.hover(frame, 40 + i);
+            if (!disabled && hover > 0) {
+                const COLORREF bg = mix(p.card_bg, p.hover_bg, hover);
+                draw_round_box(dc, tile, 7, bg, bg);
             }
             const COLORREF text_color = disabled ? p.muted : p.text;
             draw_text(dc, label(toggle_labels[i]).c_str(),
                       {tile.left + 8, tile.top, tile.right - 42, tile.bottom},
                       text_color, 13, FW_NORMAL, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
             RECT sw{tile.right - 38, tile.top + 8, tile.right - 6, tile.top + 24};
-            const COLORREF track_on = disabled ? p.toggle_off : p.accent;
-            draw_toggle_switch(dc, sw, !disabled && toggle_vals[i], track_on, p.toggle_off);
+            const float pos = g_ui.switches[i].sample(frame, !disabled && toggle_vals[i] ? 1.0f : 0.0f, 155);
+            draw_toggle_switch(dc, sw, pos, mix(p.toggle_off, p.accent, pos));
         }
         draw_text(dc, label(Label::ClickClockAction).c_str(), {38, 468, 184, 496},
                   g_draft.cover_system_clock ? p.secondary : p.muted, 13, FW_NORMAL,
@@ -1190,13 +1285,13 @@ void draw_calendar(HDC dc) {
         draw_segmented_control(dc, kClickActionPillRect,
                                {label(Label::ActionBeijingCalendar), label(Label::ActionSystemPanel)},
                                g_draft.taskbar_click_action == TaskbarClickAction::SystemNotification ? 1 : 0,
-                               60, g_settings_hover_id, p, !g_draft.cover_system_clock);
+                               60, frame, g_ui.click_action, !g_draft.cover_system_clock);
 
         // Footer buttons
-        draw_round_box(dc, kBackPillRect, 8, g_settings_hover_id == 50 ? p.hover_bg : p.button_bg, p.button_edge);
+        draw_header_button(dc, kBackPillRect, g_ui.hover(frame, 50));
         draw_text(dc, label(Label::Back).c_str(), kBackPillRect, p.text, 13, FW_SEMIBOLD,
                   DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        const COLORREF save_bg = g_settings_hover_id == 51 ? p.accent_hover : p.accent;
+        const COLORREF save_bg = mix(p.accent, p.accent_hover, g_ui.hover(frame, 51));
         draw_round_box(dc, kSavePillRect, 8, save_bg, save_bg);
         draw_text(dc, label(Label::Save).c_str(), kSavePillRect, p.accent_text, 13, FW_SEMIBOLD,
                   DT_CENTER | DT_VCENTER | DT_SINGLELINE);
@@ -1213,13 +1308,11 @@ void draw_calendar(HDC dc) {
 
     draw_text(dc, utf8_to_wide(format_long_date(g_selected_date, g_settings.calendar.language)).c_str(),
               {22, 16, 326, 52}, p.text, 21, FW_SEMIBOLD);
-    draw_header_button(dc, kSettingsButtonRect);
-    draw_header_button(dc, kCloseButtonRect);
+    draw_header_button(dc, kSettingsButtonRect, g_ui.hover(frame, Settings));
+    draw_header_button(dc, kCloseButtonRect, g_ui.hover(frame, Close));
     draw_icon_settings_dots(dc, kSettingsButtonRect, p.text);
     draw_icon_close(dc, kCloseButtonRect, p.text, 1.8f);
 
-    constexpr RECT kChevronLeft{304, 82, 340, 124};
-    constexpr RECT kChevronRight{350, 82, 386, 124};
     const wchar_t* ui_face = L"Microsoft YaHei UI";
 
     // 标题行：Days 模式下“年份 / 月份”两段可点击；Months 显示年份；Years 显示年份区间。
@@ -1227,32 +1320,26 @@ void draw_calendar(HDC dc) {
     g_month_hit = {};
     if (g_calendar_mode == CalendarMode::Days) {
         const std::wstring year_text = is_chinese() ? std::to_wstring(g_view_year) + L"年" : std::to_wstring(g_view_year);
-        const std::wstring month_text = is_chinese()
-            ? utf8_to_wide(localized_month_name(g_view_month, g_settings.calendar.language))
-            : utf8_to_wide(localized_month_name(g_view_month, g_settings.calendar.language));
-        HDC measure = GetDC(g_calendar);
+        const std::wstring month_text = utf8_to_wide(localized_month_name(g_view_month, g_settings.calendar.language));
         HFONT title_font = CreateFontW(-21, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                                        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
                                        DEFAULT_PITCH | FF_DONTCARE, ui_face);
-        HGDIOBJ old_font = SelectObject(measure, title_font);
+        HGDIOBJ old_font = SelectObject(dc, title_font);
         SIZE year_size{}, month_size{};
-        GetTextExtentPoint32W(measure, year_text.c_str(), static_cast<int>(year_text.size()), &year_size);
-        GetTextExtentPoint32W(measure, month_text.c_str(), static_cast<int>(month_text.size()), &month_size);
-        SelectObject(measure, old_font);
+        GetTextExtentPoint32W(dc, year_text.c_str(), static_cast<int>(year_text.size()), &year_size);
+        GetTextExtentPoint32W(dc, month_text.c_str(), static_cast<int>(month_text.size()), &month_size);
+        SelectObject(dc, old_font);
         DeleteObject(title_font);
-        ReleaseDC(g_calendar, measure);
         int x = 22;
         if (is_chinese()) {
             g_year_hit = {x, 82, x + year_size.cx + 4, 124};
-            draw_text(dc, year_text.c_str(), g_year_hit, p.text, 21, FW_SEMIBOLD);
             g_month_hit = {g_year_hit.right, 82, g_year_hit.right + month_size.cx + 6, 124};
-            draw_text(dc, month_text.c_str(), g_month_hit, p.text, 21, FW_SEMIBOLD);
         } else {
             g_month_hit = {x, 82, x + month_size.cx + 6, 124};
-            draw_text(dc, month_text.c_str(), g_month_hit, p.text, 21, FW_SEMIBOLD);
             g_year_hit = {g_month_hit.right, 82, g_month_hit.right + year_size.cx + 4, 124};
-            draw_text(dc, year_text.c_str(), g_year_hit, p.text, 21, FW_SEMIBOLD);
         }
+        draw_text(dc, year_text.c_str(), g_year_hit, mix(p.text, p.accent, g_ui.hover(frame, Year)), 21, FW_SEMIBOLD);
+        draw_text(dc, month_text.c_str(), g_month_hit, mix(p.text, p.accent, g_ui.hover(frame, Month)), 21, FW_SEMIBOLD);
     } else if (g_calendar_mode == CalendarMode::Months) {
         const std::wstring title = is_chinese() ? std::to_wstring(g_view_year) + L"年" : std::to_wstring(g_view_year);
         draw_text(dc, title.c_str(), {22, 82, 270, 124}, p.text, 21, FW_SEMIBOLD);
@@ -1260,20 +1347,26 @@ void draw_calendar(HDC dc) {
         const std::wstring title = std::to_wstring(g_view_year - 5) + L" - " + std::to_wstring(g_view_year + 6);
         draw_text(dc, title.c_str(), {22, 82, 270, 124}, p.text, 21, FW_SEMIBOLD);
     }
-    draw_icon_chevron(dc, kChevronLeft, true, p.muted, 2.2f);
-    draw_icon_chevron(dc, kChevronRight, false, p.muted, 2.2f);
+    for (const bool left : {true, false}) {
+        const float hover = g_ui.hover(frame, left ? Previous : Next);
+        RECT arrow = left ? kChevronLeft : kChevronRight;
+        if (hover > 0) {
+            const COLORREF bg = mix(p.background, p.button_bg, hover);
+            draw_round_box(dc, {arrow.left, arrow.top + 3, arrow.right, arrow.bottom - 3}, 10, bg, bg);
+            OffsetRect(&arrow, std::lround((left ? -2 : 2) * hover), 0);
+        }
+        draw_icon_chevron(dc, arrow, left, mix(p.muted, p.accent, hover), 2.2f);
+    }
+
+    const float remaining = 1.0f - g_ui.page.sample(frame, 1, 185);
+    const int dx = std::lround(g_ui.direction * 14 * remaining);
+    const int dy = g_ui.direction == 0 ? std::lround(7 * remaining) : 0;
 
     if (g_calendar_mode != CalendarMode::Days) {
         // 年份 / 月份选择网格：3 列 × 4 行。
-        constexpr int grid_left = 18;
-        constexpr int cell_w = (kCalendarWidth - grid_left - 14) / 3;
-        constexpr int cell_h = 66;
-        constexpr int grid_top = 152;
         for (int index = 0; index < 12; ++index) {
-            const int col = index % 3;
-            const int row = index / 3;
-            const int x = grid_left + col * cell_w;
-            const int y = grid_top + row * cell_h;
+            const int x = kPickerLeft + (index % 3) * kPickerWidth + dx;
+            const int y = kPickerTop + (index / 3) * kPickerHeight + dy;
             bool is_current = false;
             std::wstring text;
             if (g_calendar_mode == CalendarMode::Months) {
@@ -1283,21 +1376,16 @@ void draw_calendar(HDC dc) {
                 text = std::to_wstring(g_view_year - 5 + index);
                 is_current = g_view_year - 5 + index == g_view_year;
             }
-            if (is_current) {
-                HBRUSH pill = CreateSolidBrush(p.accent);
-                HPEN none = CreatePen(PS_SOLID, 1, p.accent);
-                HGDIOBJ old_brush = SelectObject(dc, pill);
-                HGDIOBJ old_pen = SelectObject(dc, none);
-                RoundRect(dc, x + 6, y + 8, x + cell_w - 6, y + cell_h - 8, 12, 12);
-                SelectObject(dc, old_brush);
-                SelectObject(dc, old_pen);
-                DeleteObject(pill);
-                DeleteObject(none);
+            const float hover = g_ui.hover(frame, kCellId + index);
+            if (is_current || hover > 0) {
+                const COLORREF bg = is_current ? p.accent : mix(p.background, p.hover_bg, hover);
+                draw_round_box(dc, {x + 6, y + 8, x + kPickerWidth - 6, y + kPickerHeight - 8}, 12, bg, bg);
             }
-            draw_text(dc, text.c_str(), {x, y, x + cell_w, y + cell_h},
+            draw_text(dc, text.c_str(), {x, y, x + kPickerWidth, y + kPickerHeight},
                       is_current ? p.accent_text : p.secondary, 16,
                       is_current ? FW_SEMIBOLD : FW_NORMAL, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
+        if (remaining > 0) draw_fade(dc, {0, 140, kCalendarWidth, 464}, p.background, std::lround(160 * remaining));
         return;
     }
 
@@ -1313,43 +1401,40 @@ void draw_calendar(HDC dc) {
     const bool sub_line = g_settings.calendar.show_lunar || g_settings.calendar.show_holidays;
     const auto cells = make_calendar(g_view_year, g_view_month, g_settings.calendar);
     const auto today = beijing_now().date;
+    const float selection = g_ui.selection.sample(frame, 1, 170);
+    const int grid_state = SaveDC(dc);
+    IntersectClipRect(dc, 0, 188, kCalendarWidth, 464);
     for (int index = 0; index < static_cast<int>(cells.size()); ++index) {
         const int row = index / 7;
         const int col = index % 7;
-        const int x = layout.grid_x + col * layout.cell_width;
-        const int y = layout.rows_y + row * layout.row_height;
+        const int x = layout.grid_x + col * layout.cell_width + dx;
+        const int y = layout.rows_y + row * layout.row_height + dy;
         const auto& cell = cells[static_cast<std::size_t>(index)];
+        if (!cell.in_displayed_month && !g_settings.calendar.show_adjacent_days) continue;
+        const float hover = g_ui.hover(frame, kCellId + index);
         const bool selected = cell.date == g_selected_date;
         const bool is_today = cell.date == today;
         const auto festival = g_settings.calendar.show_holidays ? festival_for_date(cell.date) : std::nullopt;
         std::optional<LunarDate> lunar;
         if (g_settings.calendar.show_lunar) lunar = lunar_date(cell.date);
-        HGDIOBJ old_pen = SelectObject(dc, GetStockObject(NULL_PEN));
-        if (selected) {
-            HBRUSH circle = CreateSolidBrush(p.accent);
-            HGDIOBJ old_brush = SelectObject(dc, circle);
-            Ellipse(dc, x + (layout.cell_width - 34) / 2, y, x + (layout.cell_width + 34) / 2, y + 24);
-            SelectObject(dc, old_brush);
-            DeleteObject(circle);
-        } else if (is_today) {
-            HBRUSH hollow = static_cast<HBRUSH>(GetStockObject(NULL_BRUSH));
-            HPEN today_pen = CreatePen(PS_SOLID, 2, p.accent);
-            HGDIOBJ old_brush = SelectObject(dc, hollow);
-            HGDIOBJ old_today_pen = SelectObject(dc, today_pen);
-            Ellipse(dc, x + (layout.cell_width - 32) / 2, y + 1, x + (layout.cell_width + 32) / 2, y + 23);
-            SelectObject(dc, old_brush);
-            SelectObject(dc, old_today_pen);
-            DeleteObject(today_pen);
+        if (hover > 0) {
+            const COLORREF bg = mix(p.background, p.accent, hover * (is_light_theme() ? 0.11f : 0.14f));
+            draw_round_box(dc, {x + 2, y - 1, x + layout.cell_width - 2, y + layout.row_height - 2}, 14, bg, bg);
         }
-        SelectObject(dc, old_pen);
-        COLORREF number_color = selected ? p.accent_text
+        if (selected || is_today) {
+            const int cx = x + layout.cell_width / 2;
+            const int cy = y + (sub_line ? 12 : layout.row_height / 2);
+            const int inset = selected ? std::lround(3 * (1 - selection)) : 1;
+            draw_round_box(dc, {cx - 17 + inset, cy - 12 + inset, cx + 17 - inset, cy + 12 - inset},
+                           24, selected ? p.accent : CLR_INVALID, selected ? p.accent : p.today_outline);
+        }
+        const COLORREF number_color = selected ? p.accent_text
                               : (festival && festival->statutory ? p.festival_statutory
                               : (cell.in_displayed_month ? p.text : p.muted));
-        if (!cell.in_displayed_month && !g_settings.calendar.show_adjacent_days) number_color = p.background;
         const std::wstring number = std::to_wstring(cell.date.day);
         if (sub_line) {
-            draw_text(dc, number.c_str(), {x, y - 2, x + layout.cell_width, y + 24}, number_color, 17,
-                      selected ? FW_SEMIBOLD : FW_NORMAL, DT_CENTER | DT_BOTTOM | DT_SINGLELINE);
+            draw_text(dc, number.c_str(), {x, y, x + layout.cell_width, y + 24}, number_color, 17,
+                      selected ? FW_SEMIBOLD : FW_NORMAL, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             std::wstring sub_text;
             COLORREF sub_color = cell.in_displayed_month ? p.muted : p.adjacent_sub;
             if (festival) {
@@ -1358,7 +1443,7 @@ void draw_calendar(HDC dc) {
             } else if (lunar) {
                 sub_text = utf8_to_wide(lunar_cell_text(*lunar));
             }
-            if (!sub_text.empty() && (cell.in_displayed_month || g_settings.calendar.show_adjacent_days)) {
+            if (!sub_text.empty()) {
                 draw_text(dc, sub_text.c_str(), {x, y + 25, x + layout.cell_width, y + layout.row_height},
                           sub_color, 9, FW_NORMAL, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             }
@@ -1371,11 +1456,13 @@ void draw_calendar(HDC dc) {
     if (g_settings.calendar.show_week_numbers) {
         for (int row = 0; row < 6; ++row) {
             const auto week = std::to_wstring(iso_week_for_row(cells, row, g_settings.calendar.week_start));
-            const int y = layout.rows_y + row * layout.row_height;
-            draw_text(dc, week.c_str(), {2, y, layout.grid_x - 4, y + layout.row_height}, p.muted, 14, FW_SEMIBOLD,
+            const int y = layout.rows_y + row * layout.row_height + dy;
+            draw_text(dc, week.c_str(), {2 + dx, y, layout.grid_x - 4 + dx, y + layout.row_height}, p.muted, 14, FW_SEMIBOLD,
                       DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
     }
+    RestoreDC(dc, grid_state);
+    if (remaining > 0) draw_fade(dc, {0, 188, kCalendarWidth, 464}, p.background, std::lround(160 * remaining));
 
     HPEN divider = CreatePen(PS_SOLID, 1, p.divider);
     HGDIOBJ old_divider = SelectObject(dc, divider);
@@ -1385,37 +1472,39 @@ void draw_calendar(HDC dc) {
     DeleteObject(divider);
 
     // 页脚：四个开关胶囊 + 设置胶囊。
-    constexpr RECT kFooterPills[4] = {{14, 474, 90, 510}, {94, 474, 170, 510}, {174, 474, 250, 510}, {254, 474, 330, 510}};
-    constexpr RECT kFooterSettingsPill{334, 474, 386, 510};
     const bool pill_on[4] = {g_settings.calendar.show_adjacent_days, g_settings.calendar.show_week_numbers,
                              g_settings.calendar.show_lunar, g_settings.calendar.show_holidays};
     const Label pill_labels[4] = {Label::AdjacentShort, Label::WeekShort, Label::LunarShort, Label::FestShort};
     for (int i = 0; i < 4; ++i) {
         const RECT& pill = kFooterPills[i];
-        HBRUSH bg = CreateSolidBrush(pill_on[i] ? p.pill_on_bg : p.pill_off_bg);
-        HPEN edge = CreatePen(PS_SOLID, 1, pill_on[i] ? p.pill_on_edge : p.pill_off_edge);
-        HGDIOBJ old_brush = SelectObject(dc, bg);
-        HGDIOBJ old_pen = SelectObject(dc, edge);
-        RoundRect(dc, pill.left, pill.top, pill.right, pill.bottom, 10, 10);
-        SelectObject(dc, old_brush);
-        SelectObject(dc, old_pen);
-        DeleteObject(bg);
-        DeleteObject(edge);
+        const float pos = g_ui.switches[i].sample(frame, pill_on[i] ? 1.0f : 0.0f, 155);
+        const float hover = g_ui.hover(frame, kFooterId + i);
+        const COLORREF bg = mix(p.pill_off_bg, p.pill_on_bg, pos);
+        const COLORREF edge = mix(p.pill_off_edge, p.pill_on_edge, pos);
+        draw_round_box(dc, pill, 10, mix(bg, p.accent, 0.08f * hover), mix(edge, p.accent, 0.65f * hover));
         draw_text(dc, label(pill_labels[i]).c_str(), {pill.left + 9, pill.top, pill.left + 46, pill.bottom},
                   p.pill_text, 12, FW_NORMAL, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         RECT toggle{pill.right - 30, pill.top + 11, pill.right - 8, pill.top + 25};
-        draw_toggle_switch(dc, toggle, pill_on[i], p.accent, p.toggle_off);
+        draw_toggle_switch(dc, toggle, pos, mix(p.toggle_off, p.accent, pos));
     }
-    HBRUSH settings_bg = CreateSolidBrush(p.pill_off_bg);
-    HPEN settings_edge = CreatePen(PS_SOLID, 1, p.pill_off_edge);
-    HGDIOBJ old_settings_brush = SelectObject(dc, settings_bg);
-    HGDIOBJ old_settings_pen = SelectObject(dc, settings_edge);
-    RoundRect(dc, kFooterSettingsPill.left, kFooterSettingsPill.top, kFooterSettingsPill.right, kFooterSettingsPill.bottom, 10, 10);
-    SelectObject(dc, old_settings_brush);
-    SelectObject(dc, old_settings_pen);
-    DeleteObject(settings_bg);
-    DeleteObject(settings_edge);
+    const float hover = g_ui.hover(frame, FooterSettings);
+    draw_round_box(dc, kFooterSettingsPill, 10, mix(p.pill_off_bg, p.hover_bg, hover), mix(p.pill_off_edge, p.accent, hover));
     draw_text(dc, label(Label::Settings).c_str(), kFooterSettingsPill, p.accent, 12, FW_SEMIBOLD, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+}
+
+void draw_calendar(HDC dc, MotionFrame& frame) {
+    set_dc_layout(dc, g_calendar_dpi);
+    const RECT client{0, 0, g_settings_view ? kSettingsWidth : kCalendarWidth,
+                      g_settings_view ? kSettingsHeight : kCalendarHeight};
+    const COLORREF bg = palette().background;
+    SetDCBrushColor(dc, bg);
+    FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+    SetBkMode(dc, TRANSPARENT);
+    const float lift = g_settings_view ? 0 : 1 - g_ui.opening.sample(frame, 1, 190);
+    SetViewportOrgEx(dc, 0, std::lround(scale(9, g_calendar_dpi) * lift), nullptr);
+    draw_calendar_content(dc, frame);
+    SetViewportOrgEx(dc, 0, 0, nullptr);
+    if (lift > 0) draw_fade(dc, client, bg, std::lround(180 * lift));
 }
 
 void save_clock_position() {
@@ -1487,6 +1576,7 @@ void sync_taskbar_overlay(bool refresh_locator) {
 
 void apply_clock_mode(bool refresh_locator) {
     if (!g_clock) return;
+    g_clock_highlight.reset(0);
     if (g_settings.cover_system_clock) {
         g_dragging = false;
         g_moved = false;
@@ -1636,7 +1726,17 @@ LRESULT CALLBACK calendar_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lp
         return reinterpret_cast<LRESULT>(g_input_brush);
     }
     case WM_TIMER:
-        if (wparam == 2) InvalidateRect(hwnd, nullptr, FALSE);
+        if (wparam == 2 || wparam == kMotionTimer) InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    case WM_SHOWWINDOW:
+        if (!wparam) {
+            g_calendar_timer.update(hwnd, false);
+            g_calendar_tracking_mouse = false;
+        }
+        break;
+    case WM_SETTINGCHANGE:
+        g_animations_enabled = animations_enabled();
+        InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
     case WM_PAINT: {
         PAINTSTRUCT paint{};
@@ -1648,7 +1748,9 @@ LRESULT CALLBACK calendar_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lp
         HDC mem_dc = CreateCompatibleDC(screen_dc);
         HBITMAP mem_bmp = CreateCompatibleBitmap(screen_dc, px_w, px_h);
         HGDIOBJ old_bmp = SelectObject(mem_dc, mem_bmp);
-        draw_calendar(mem_dc);
+        MotionFrame frame{GetTickCount64(), g_animations_enabled};
+        draw_calendar(mem_dc, frame);
+        g_calendar_timer.update(hwnd, frame.running);
         SetMapMode(mem_dc, MM_TEXT);
         SetViewportOrgEx(mem_dc, 0, 0, nullptr);
         BitBlt(screen_dc, 0, 0, px_w, px_h, mem_dc, 0, 0, SRCCOPY);
@@ -1662,24 +1764,23 @@ LRESULT CALLBACK calendar_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lp
         on_dpi_changed(hwnd, LOWORD(wparam), reinterpret_cast<RECT*>(lparam), false);
         return 0;
     case WM_MOUSEMOVE: {
-        if (!g_settings_view) return 0;
         if (!g_calendar_tracking_mouse) {
             TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, hwnd, 0};
             g_calendar_tracking_mouse = TrackMouseEvent(&tme) != FALSE;
         }
         const int x = unscale(GET_X_LPARAM(lparam), current_dpi(hwnd));
         const int y = unscale(GET_Y_LPARAM(lparam), current_dpi(hwnd));
-        const int next_hover = hit_test_settings(x, y);
-        if (next_hover != g_settings_hover_id) {
-            g_settings_hover_id = next_hover;
+        const int next_hover = g_settings_view ? hit_test_settings(x, y) : hit_test_calendar(x, y);
+        if (next_hover != g_ui.hover_id) {
+            g_ui.hover_id = next_hover;
             InvalidateRect(hwnd, nullptr, FALSE);
         }
         return 0;
     }
     case WM_MOUSELEAVE:
         g_calendar_tracking_mouse = false;
-        if (g_settings_hover_id != 0) {
-            g_settings_hover_id = 0;
+        if (g_ui.hover_id != 0) {
+            g_ui.hover_id = 0;
             InvalidateRect(hwnd, nullptr, FALSE);
         }
         return 0;
@@ -1739,72 +1840,47 @@ LRESULT CALLBACK calendar_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lp
             }
             return 0;
         }
-        if (y < 64 && x >= 344) {
+        const int hit = hit_test_calendar(x, y);
+        if (hit == Close) {
             hide_calendar();
-        } else if (y < 64 && x >= 300) {
+        } else if (hit == Settings || hit == FooterSettings) {
             set_settings_view(true);
-        } else if (y < 64) {
-            return 0;
-        } else if (y >= 72 && y < 138) {
-            if (x < 300) {
-                if (g_year_hit.left && x >= g_year_hit.left && x <= g_year_hit.right) g_calendar_mode = CalendarMode::Years;
-                else if (g_month_hit.left && x >= g_month_hit.left && x <= g_month_hit.right) g_calendar_mode = CalendarMode::Months;
-                else return 0;
-                InvalidateRect(hwnd, nullptr, TRUE);
-            } else if (x >= 300 && x < 350) {
-                shift_view(-1);
+        } else if (hit == Previous || hit == Next) {
+            shift_view(hit == Previous ? -1 : 1);
+        } else if (hit == Year || hit == Month) {
+            g_calendar_mode = hit == Year ? CalendarMode::Years : CalendarMode::Months;
+            reveal_page();
+        } else if (hit >= kCellId) {
+            const int index = hit - kCellId;
+            if (g_calendar_mode == CalendarMode::Years) {
+                g_view_year += index - 5;
+                g_calendar_mode = CalendarMode::Months;
+                reveal_page();
+            } else if (g_calendar_mode == CalendarMode::Months) {
+                g_view_month = static_cast<unsigned>(index + 1);
+                g_calendar_mode = CalendarMode::Days;
+                reveal_page();
             } else {
-                shift_view(1);
-            }
-        } else if (y >= 140 && y < 460 && g_calendar_mode != CalendarMode::Days) {
-            constexpr int grid_left = 18;
-            constexpr int cell_w = (kCalendarWidth - grid_left - 14) / 3;
-            constexpr int cell_h = 66;
-            constexpr int grid_top = 152;
-            const int col = x >= grid_left ? (x - grid_left) / cell_w : -1;
-            const int row = (y - grid_top) / cell_h;
-            if (col >= 0 && col < 3 && row >= 0 && row < 4 && x < kCalendarWidth - 14) {
-                const int index = row * 3 + col;
-                if (g_calendar_mode == CalendarMode::Months) {
-                    g_view_month = static_cast<unsigned>(index + 1);
-                    g_calendar_mode = CalendarMode::Days;
-                } else {
-                    g_view_year = g_view_year - 5 + index;
-                    g_calendar_mode = CalendarMode::Months;
-                }
-                InvalidateRect(hwnd, nullptr, TRUE);
-            }
-        } else if (g_calendar_mode == CalendarMode::Days && y >= 198 && y < 462) {
-            const auto layout = calendar_layout();
-            const int col = layout.column_at(x);
-            const int row = layout.row_at(y);
-            if (col >= 0 && col < 7 && row >= 0 && row < 6) {
                 const auto cells = make_calendar(g_view_year, g_view_month, g_settings.calendar);
-                const auto& cell = cells[static_cast<std::size_t>(row * 7 + col)];
-                if (cell.in_displayed_month || g_settings.calendar.show_adjacent_days) {
-                    g_selected_date = cell.date;
+                const auto& cell = cells[index];
+                g_selected_date = cell.date;
+                g_ui.selection.reset(0);
+                if (!cell.in_displayed_month) {
+                    const int direction = cell.date < Date{g_view_year, g_view_month, 1} ? -1 : 1;
                     g_view_year = cell.date.year;
                     g_view_month = cell.date.month;
-                    InvalidateRect(hwnd, nullptr, TRUE);
+                    reveal_page(direction);
+                } else {
+                    InvalidateRect(hwnd, nullptr, FALSE);
                 }
             }
-        } else if (g_calendar_mode == CalendarMode::Days && y >= 464) {
-            constexpr RECT kFooterPills[4] = {{14, 474, 90, 510}, {94, 474, 170, 510}, {174, 474, 250, 510}, {254, 474, 330, 510}};
-            constexpr RECT kFooterSettingsPill{334, 474, 386, 510};
-            if (x >= kFooterSettingsPill.left && x <= kFooterSettingsPill.right) {
-                set_settings_view(true);
-            } else {
-                bool* toggles[4] = {&g_settings.calendar.show_adjacent_days, &g_settings.calendar.show_week_numbers,
-                                    &g_settings.calendar.show_lunar, &g_settings.calendar.show_holidays};
-                for (int i = 0; i < 4; ++i) {
-                    if (x >= kFooterPills[i].left && x <= kFooterPills[i].right && y >= kFooterPills[i].top && y <= kFooterPills[i].bottom) {
-                        *toggles[i] = !*toggles[i];
-                        break;
-                    }
-                }
-                save_settings();
-                InvalidateRect(hwnd, nullptr, TRUE);
-            }
+        } else if (hit >= kFooterId && hit < kFooterId + 4) {
+            bool* toggles[4] = {&g_settings.calendar.show_adjacent_days, &g_settings.calendar.show_week_numbers,
+                                &g_settings.calendar.show_lunar, &g_settings.calendar.show_holidays};
+            bool& toggle = *toggles[hit - kFooterId];
+            toggle = !toggle;
+            save_settings();
+            InvalidateRect(hwnd, nullptr, FALSE);
         }
         return 0;
     }
@@ -1866,10 +1942,23 @@ LRESULT CALLBACK clock_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
             }
         } else if (wparam == 3) {
             enforce_overlay_zorder();
+        } else if (wparam == kMotionTimer) {
+            InvalidateRect(hwnd, nullptr, FALSE);
         }
         return 0;
-    case WM_DISPLAYCHANGE:
+    case WM_SHOWWINDOW:
+        if (!wparam) {
+            g_clock_timer.update(hwnd, false);
+            g_clock_hovered = false;
+            g_tracking_mouse = false;
+            g_clock_highlight.reset(0);
+        }
+        break;
     case WM_SETTINGCHANGE:
+        g_animations_enabled = animations_enabled();
+        InvalidateRect(hwnd, nullptr, FALSE);
+        [[fallthrough]];
+    case WM_DISPLAYCHANGE:
         if (g_settings.cover_system_clock) sync_taskbar_overlay(true);
         return 0;
     case WM_MOUSEACTIVATE:
@@ -1894,6 +1983,10 @@ LRESULT CALLBACK clock_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
 
         set_dc_layout(mem_dc, g_clock_dpi);
         const int width = std::max(1, unscale(px_w, g_clock_dpi));
+        MotionFrame frame{GetTickCount64(), g_animations_enabled};
+        const bool highlighted = g_clock_hovered || (g_calendar && IsWindowVisible(g_calendar));
+        const float hover = g_clock_highlight.sample(frame, highlighted ? 1.0f : 0.0f, 155);
+        g_clock_timer.update(hwnd, frame.running);
         if (g_settings.cover_system_clock) {
             const int height = std::max(1, unscale(px_h, g_clock_dpi));
             RECT bg_rect{0, 0, width, height};
@@ -1901,18 +1994,11 @@ LRESULT CALLBACK clock_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
             FillRect(mem_dc, &bg_rect, bg_brush);
             DeleteObject(bg_brush);
 
-            if (g_clock_hovered || (g_calendar && IsWindowVisible(g_calendar))) {
+            if (hover > 0) {
                 const int pad_x = std::min(3, width / 6);
                 const int pad_y = std::min(4, height / 6);
-                HBRUSH hover_brush = CreateSolidBrush(g_taskbar_appearance.hover_bg);
-                HPEN hover_pen = CreatePen(PS_SOLID, 1, g_taskbar_appearance.hover_bg);
-                HGDIOBJ old_brush = SelectObject(mem_dc, hover_brush);
-                HGDIOBJ old_pen = SelectObject(mem_dc, hover_pen);
-                RoundRect(mem_dc, pad_x, pad_y, width - pad_x, height - pad_y, 6, 6);
-                SelectObject(mem_dc, old_brush);
-                SelectObject(mem_dc, old_pen);
-                DeleteObject(hover_brush);
-                DeleteObject(hover_pen);
+                const COLORREF bg = mix(g_taskbar_appearance.bg, g_taskbar_appearance.hover_bg, hover);
+                draw_round_box(mem_dc, {pad_x, pad_y, width - pad_x, height - pad_y}, 6, bg, bg);
             }
 
             std::wstring top_line;
@@ -1953,15 +2039,8 @@ LRESULT CALLBACK clock_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
         } else {
             const auto height = g_expanded ? kClockHeight : kClockCollapsedHeight;
             const auto& p = palette();
-            HBRUSH brush = CreateSolidBrush(p.clock_bg);
-            HPEN pen = CreatePen(PS_SOLID, 1, p.clock_border);
-            HGDIOBJ old_brush = SelectObject(mem_dc, brush);
-            HGDIOBJ old_pen = SelectObject(mem_dc, pen);
-            RoundRect(mem_dc, 0, 0, width, height, 12, 12);
-            SelectObject(mem_dc, old_brush);
-            SelectObject(mem_dc, old_pen);
-            DeleteObject(brush);
-            DeleteObject(pen);
+            draw_round_box(mem_dc, {0, 0, width, height}, 12, mix(p.clock_bg, p.accent, 0.08f * hover),
+                           mix(p.clock_border, p.accent, 0.75f * hover));
             if (g_expanded) {
                 const auto date = clock_line(true);
                 const auto time = clock_line(false);
@@ -2003,14 +2082,14 @@ LRESULT CALLBACK clock_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
         }
         return 0;
     case WM_MOUSEMOVE:
+        if (!g_clock_hovered && !g_dragging) {
+            g_clock_hovered = true;
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
         if (g_settings.cover_system_clock) {
             if (!g_tracking_mouse) {
                 TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, hwnd, 0};
                 g_tracking_mouse = TrackMouseEvent(&tracking) != FALSE;
-            }
-            if (!g_clock_hovered) {
-                g_clock_hovered = true;
-                InvalidateRect(hwnd, nullptr, FALSE);
             }
             return 0;
         }
@@ -2051,13 +2130,11 @@ LRESULT CALLBACK clock_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
         return 0;
     case WM_MOUSELEAVE:
         g_tracking_mouse = false;
-        if (g_settings.cover_system_clock) {
-            if (g_clock_hovered) {
-                g_clock_hovered = false;
-                InvalidateRect(hwnd, nullptr, FALSE);
-            }
-            return 0;
+        if (g_clock_hovered) {
+            g_clock_hovered = false;
+            InvalidateRect(hwnd, nullptr, FALSE);
         }
+        if (g_settings.cover_system_clock) return 0;
         if (!g_dragging && g_settings.dock != DockSide::None && g_expanded && !IsWindowVisible(g_calendar)) {
             g_expanded = false;
             update_clock_shape(false);

@@ -4,21 +4,22 @@
   <p><strong>不用改系统时区，把标准北京时间（GMT+8）无感贴在 Windows 任务栏上的轻量桌面工具。</strong></p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v1.0.0-48BEF0?style=flat-square" alt="Version" />
+    <img src="https://img.shields.io/badge/version-v1.1.0-48BEF0?style=flat-square" alt="v1.1.0" />
     <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20x64-0078D6?style=flat-square" alt="Platform" />
     <img src="https://img.shields.io/badge/C%2B%2B-20%20%2F%20Win32%20Native-2D3748?style=flat-square" alt="C++20 Win32" />
     <img src="https://img.shields.io/badge/dependencies-Zero%20Runtime-38A169?style=flat-square" alt="Zero Dependencies" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="MIT License" /></a>
   </p>
+  <p>
+    <strong><a href="https://github.com/lincong1987/beijing-timer/releases/latest/download/BeijingClock.exe">下载 Windows x64 版</a></strong> ·
+    <a href="https://github.com/lincong1987/beijing-timer/releases">历史版本</a> ·
+    <a href="CHANGELOG.md">更新日志</a>
+  </p>
 </div>
 
 ---
 
-## 为什么做这个小工具？
-
-有时候因为工作、跨区协作或系统环境，电脑系统时区设成了其他时区（比如太平洋时间 `UTC-8`），但日常看时间、查农历和节假日还是习惯看**北京时间（`UTC+8`）**。
-
-**北京时间小助手 (`BeijingClock`)** 以系统 UTC 时间为基准固定加 8 小时，**不修改系统时区、不联网、不依赖任何第三方运行库**，只有一个纯原生 Win32 单文件 `.exe`（约 250 KB）。打开之后默认直接无缝盖在任务栏右下角系统时间的位置，就像系统自带的一样自然。
+电脑保留当地时区，任务栏照样显示北京时间。**北京时间小助手（BeijingClock）** 读取系统 UTC 时间，加 8 小时后显示在任务栏右下角。点击时钟就能查农历、节日和周数。整个程序只有一个 `.exe`，离线运行，无需安装第三方运行库。
 
 ---
 
@@ -26,23 +27,30 @@
 
 <table>
   <tr>
-    <td align="center" width="33%">
-      <strong>任务栏无感覆盖</strong><br /><br />
-      <img src="docs/images/taskbar.png" alt="Taskbar Overlay" />
-      <br /><sub>自动对齐任务栏时钟并匹配底色</sub>
+    <td align="center" width="48%">
+      <strong>月历 · 选日期和翻月</strong><br /><br />
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/calendar.png" />
+        <img src="docs/images/calendar-motion.gif" alt="月历淡入、选中日期、跨年翻月和切换农历显示的动图" width="320" />
+      </picture>
+      <br /><sub><a href="docs/images/calendar.png">查看静态月历</a></sub>
     </td>
-    <td align="center" width="33%">
-      <strong>桌面月历（农历 + 节假日）</strong><br /><br />
-      <img src="docs/images/calendar.png" alt="Calendar Popup" width="260" />
-      <br /><sub>支持周数、农历、节假日与年份/月份快选</sub>
-    </td>
-    <td align="center" width="33%">
-      <strong>现代卡片风设置面板</strong><br /><br />
-      <img src="docs/images/settings.png" alt="Settings Panel" width="260" />
-      <br /><sub>深浅主题实时预览、标题栏可拖动</sub>
+    <td align="center" width="52%">
+      <strong>任务栏 · 北京时间</strong><br /><br />
+      <img src="docs/images/taskbar.png" alt="任务栏右下角的北京时间和日期" width="270" />
+      <br /><br /><br /><strong>设置 · 点击行为与显示选项</strong><br /><br />
+      <img src="docs/images/settings.png" alt="选择时钟点击行为、秒数、农历、节假日和周数" width="370" />
     </td>
   </tr>
 </table>
+
+### v1.1.0 新增动效
+
+- **翻月时更容易辨认方向**：打开日历时内容淡入，翻页时日期左右滑动，星期栏和按钮保持原位。
+- **区分今天和选中日期**：蓝色实心标记表示选中，蓝色描边表示今天。鼠标移到某一天时，公历与农历一起高亮。
+- **开关和时钟有即时反馈**：设置选项平滑滑动，任务栏时钟和悬浮卡片在鼠标移入、移出时渐变高亮。
+
+每次过渡持续 130–190 毫秒，结束后停止动画刷新。喜欢即时切换的话，在 Windows 中关闭「动画效果」即可，程序会自动跟随。
 
 ---
 
@@ -64,8 +72,11 @@
 
 ## 上手使用
 
-### 1. 直接运行
-前往 GitHub [Releases](https://github.com/lincong1987/beijing-timer/releases) 下载 `BeijingClock.exe`（或按下方步骤自行编译），双击即可运行，无需安装。
+### 1. 下载与升级
+
+**首次使用**：下载 [BeijingClock.exe](https://github.com/lincong1987/beijing-timer/releases/latest/download/BeijingClock.exe)，放入固定文件夹，双击运行。
+
+**从旧版升级**：右键托盘蓝钟图标，选择「退出」，用新版替换原位置的 `BeijingClock.exe`，再双击启动。原来的格式、主题和显示选项会自动保留。
 
 ### 2. 常用操作
 
@@ -132,16 +143,17 @@ ctest --test-dir build -C Release --output-on-failure
 │   ├── lunar_calendar.h        # 离线农历与节假日查询接口
 │   ├── resource.h              # Win32 资源 ID 定义
 │   ├── taskbar_clock.h         # 任务栏时钟定位、取色与全屏避让接口
+│   ├── ui_motion.h             # 动效计时、缓动与中途反向切换
 │   └── version.h.in            # CMake 自动生成的版本头文件模板
 ├── src/
 │   ├── app.cpp                 # 主窗口、托盘、日历与设置界面逻辑
 │   ├── app.ico / app.rc        # 多分辨率应用图标与 Windows 版本信息资源
-│   ├── app.manifest            # Per-Monitor V2 DPI 与视觉样式清单
+│   ├── app.manifest.in         # 应用版本、Per-Monitor V2 DPI 与视觉样式清单模板
 │   ├── calendar_core.cpp       # 日历与时间格式化实现
 │   ├── icons.cpp               # GDI+ 矢量图标实现
 │   ├── lunar_calendar.cpp      # 农历与节假日实现（含 1900–2100 查表数据）
 │   └── taskbar_clock.cpp       # UIA / Win32 任务栏时钟定位与外观采样
-├── tests/                      # CTest 单元测试（日期核心 + 几何逻辑）
+├── tests/                      # CTest 单元测试（日期、窗口几何与动效）
 ├── tools/                      # 图标生成、农历表生成与定位验证脚本
 └── .github/workflows/build.yml # CI 自动编译、测试与 Tag 发布工作流
 ```
@@ -150,22 +162,18 @@ ctest --test-dir build -C Release --output-on-failure
 
 ## 版本管理与发布流程
 
-项目采用 `CMakeLists.txt` 作为版本号的**唯一数据源**，构建时会自动同步到：
-1. 生成的 `version.h` 头文件（用于界面标题、托盘提示等显示）
-2. Windows 可执行文件属性中的 `FileVersion` / `ProductVersion`（`src/app.rc`）
-3. Git 标签与 GitHub Releases 自动发布（`.github/workflows/build.yml`）
+`CMakeLists.txt` 中的版本号用于生成 `version.h` 和 Windows 应用清单，并写入设置页、托盘提示以及程序的文件版本和产品版本。
 
 发布新版本只需三步：
-1. 修改 [`CMakeLists.txt`](CMakeLists.txt) 中的 `project(BeijingClock VERSION X.Y.Z ...)` 并更新 [`CHANGELOG.md`](CHANGELOG.md)。
-2. 提交变更并打上对应标签：
+1. 修改 [`CMakeLists.txt`](CMakeLists.txt) 中的 `project(BeijingClock VERSION X.Y.Z ...)` 和 README 版本信息，在 [`CHANGELOG.md`](CHANGELOG.md) 中新增 `## [X.Y.Z] - YYYY-MM-DD` 章节。
+2. 完成本地编译和测试，检查并提交本次变更，然后推送主分支：
    ```bash
-   git add .
-   git commit -m "chore: release vX.Y.Z"
-   git tag -a vX.Y.Z -m "Release vX.Y.Z"
+   git push origin main
    ```
-3. 推送分支与标签到 GitHub，Actions 会自动完成编译、运行测试并发布附带 `BeijingClock.exe` 的 Release：
+3. 主分支构建通过后，为该提交创建并推送标签。GitHub Actions 会重新构建和测试，核对标签与程序版本，使用对应的更新日志发布附带 `BeijingClock.exe` 的 Release：
    ```bash
-   git push origin main --follow-tags
+   git tag -a vX.Y.Z -m "Release vX.Y.Z"
+   git push origin refs/tags/vX.Y.Z
    ```
 
 ---

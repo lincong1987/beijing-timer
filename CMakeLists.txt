@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(BeijingClock VERSION 1.0.0 LANGUAGES CXX)
+project(BeijingClock VERSION 1.1.0 LANGUAGES CXX)
 
 if(NOT WIN32)
     message(FATAL_ERROR "BeijingClock is currently a Windows-only application.")
@@ -29,8 +29,9 @@ target_include_directories(BeijingClock PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gene
 target_link_libraries(BeijingClock PRIVATE calendar_core user32 gdi32 shell32 comctl32 gdiplus ole32 oleaut32 dwmapi uxtheme)
 target_compile_definitions(BeijingClock PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN WINVER=0x0A00 _WIN32_WINNT=0x0A00)
 if(MSVC)
+    configure_file(src/app.manifest.in generated/app.manifest @ONLY)
     target_compile_options(BeijingClock PRIVATE /W4 /utf-8 /permissive-)
-    target_link_options(BeijingClock PRIVATE "/MANIFESTINPUT:${CMAKE_CURRENT_SOURCE_DIR}/src/app.manifest")
+    target_link_options(BeijingClock PRIVATE "/MANIFESTINPUT:${CMAKE_CURRENT_BINARY_DIR}/generated/app.manifest")
 endif()
 
 include(CTest)
@@ -43,8 +44,13 @@ if(BUILD_TESTING)
     target_include_directories(app_geometry_tests PRIVATE include)
     add_test(NAME app_geometry_tests COMMAND app_geometry_tests)
 
+    add_executable(ui_motion_tests tests/ui_motion_tests.cpp)
+    target_include_directories(ui_motion_tests PRIVATE include)
+    add_test(NAME ui_motion_tests COMMAND ui_motion_tests)
+
     if(MSVC)
         target_compile_options(calendar_core_tests PRIVATE /utf-8 /W4 /permissive-)
         target_compile_options(app_geometry_tests PRIVATE /utf-8 /W4 /permissive-)
+        target_compile_options(ui_motion_tests PRIVATE /utf-8 /W4 /permissive-)
     endif()
 endif()
