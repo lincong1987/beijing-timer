@@ -1,94 +1,43 @@
 <div align="center">
-  <img src="docs/images/icon.png" alt="Beijing Clock Icon" width="96" height="96" />
+  <img src="docs/images/icon.png" width="80" alt="" />
   <h1>北京时间小助手 · Beijing Timer</h1>
-  <p><strong>不用改系统时区，把标准北京时间（GMT+8）无感贴在 Windows 任务栏上的轻量桌面工具。</strong></p>
-
-  <p>
-    <img src="https://img.shields.io/badge/version-v1.1.0-48BEF0?style=flat-square" alt="v1.1.0" />
-    <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20x64-0078D6?style=flat-square" alt="Platform" />
-    <img src="https://img.shields.io/badge/C%2B%2B-20%20%2F%20Win32%20Native-2D3748?style=flat-square" alt="C++20 Win32" />
-    <img src="https://img.shields.io/badge/dependencies-Zero%20Runtime-38A169?style=flat-square" alt="Zero Dependencies" />
-    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="MIT License" /></a>
-  </p>
-  <p>
-    <strong><a href="https://github.com/lincong1987/beijing-timer/releases/latest/download/BeijingClock.exe">下载 Windows x64 版</a></strong> ·
-    <a href="https://github.com/lincong1987/beijing-timer/releases">历史版本</a> ·
-    <a href="CHANGELOG.md">更新日志</a>
-  </p>
+  <p>电脑保留当地时区，任务栏显示北京时间。想同时看两地时间？把北京时间放到桌面上就好。</p>
+  <p><strong><a href="https://github.com/lincong1987/beijing-timer/releases/latest/download/BeijingClock.exe">下载 BeijingClock.exe</a></strong> · <a href="https://github.com/lincong1987/beijing-timer/releases">历史版本</a> · <a href="CHANGELOG.md">更新日志</a></p>
+  <p>Windows 10 / 11（x64） · 免安装 · 可离线使用</p>
+  <img src="docs/images/taskbar.png" width="290" alt="任务栏右下角显示的北京时间和日期" />
 </div>
 
----
+## 第一次使用
 
-电脑保留当地时区，任务栏照样显示北京时间。**北京时间小助手（BeijingClock）** 读取系统 UTC 时间，加 8 小时后显示在任务栏右下角。点击时钟就能查农历、节日和周数。整个程序只有一个 `.exe`，离线运行，无需安装第三方运行库。
+1. 把下载的 `BeijingClock.exe` 放在一个固定的文件夹里，双击运行。
+2. 看看任务栏右下角，原来显示当地时间的位置现在显示北京时间。点一下时间，就能打开月历查农历和节日。
+3. 如果想**同时看当地时间和北京时间**，右键点击托盘里的蓝色时钟图标，取消勾选「覆盖系统时间」。任务栏会恢复当地时间，北京时间则显示在一张可以拖动的小卡片上。
 
----
+小卡片拖到屏幕左侧、右侧或顶部就能贴边。鼠标移开时，卡片收成一条窄边；把鼠标移回去，就能看时间。
 
-## 界面预览
+## 看日历，改设置
 
-<table>
-  <tr>
-    <td align="center" width="48%">
-      <strong>月历 · 选日期和翻月</strong><br /><br />
-      <picture>
-        <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/calendar.png" />
-        <img src="docs/images/calendar-motion.gif" alt="月历淡入、选中日期、跨年翻月和切换农历显示的动图" width="320" />
-      </picture>
-      <br /><sub><a href="docs/images/calendar.png">查看静态月历</a></sub>
-    </td>
-    <td align="center" width="52%">
-      <strong>任务栏 · 北京时间</strong><br /><br />
-      <img src="docs/images/taskbar.png" alt="任务栏右下角的北京时间和日期" width="270" />
-      <br /><br /><br /><strong>设置 · 点击行为与显示选项</strong><br /><br />
-      <img src="docs/images/settings.png" alt="选择时钟点击行为、秒数、农历、节假日和周数" width="370" />
-    </td>
-  </tr>
-</table>
+点击托盘里的蓝色时钟图标打开月历，再点右上角的齿轮进入设置。改好后点击「保存设置」。
 
-### v1.1.0 新增动效
+| 想做什么 | 怎么操作 |
+| --- | --- |
+| 翻到上个月或下个月 | 在月历上滚动鼠标滚轮，或按 `←` / `→`。点击年份或月份可以快速跳转。 |
+| 看农历、节日或第几周 | 在月历下方打开「农历」「节日」或「周数」。蓝色实心表示选中的日期，蓝色描边表示今天。 |
+| 点击任务栏时间时打开通知中心 | 右键蓝色时钟图标，选择「点击时间打开」→「系统通知中心」。仍可通过蓝色图标打开月历。 |
+| 在任务栏显示秒数 | 在设置里打开「同步设置格式」和「时间显示秒」。 |
+| 登录 Windows 后自动运行 | 在设置里打开「开机自动启动」。 |
 
-- **翻月时更容易辨认方向**：打开日历时内容淡入，翻页时日期左右滑动，星期栏和按钮保持原位。
-- **区分今天和选中日期**：蓝色实心标记表示选中，蓝色描边表示今天。鼠标移到某一天时，公历与农历一起高亮。
-- **开关和时钟有即时反馈**：设置选项平滑滑动，任务栏时钟和悬浮卡片在鼠标移入、移出时渐变高亮。
+<p align="center">
+  <img src="docs/images/calendar.png" width="340" alt="北京时间月历" />
+  <img src="docs/images/settings.png" width="340" alt="设置页中的日期格式、字体和显示选项" />
+</p>
 
-每次过渡持续 130–190 毫秒，结束后停止动画刷新。喜欢即时切换的话，在 Windows 中关闭「动画效果」即可，程序会自动跟随。
+[查看月历翻页动效](docs/images/calendar-motion.gif)。如果更喜欢直接切换，可以在 Windows 中关闭「动画效果」。
 
----
+<details>
+<summary>自定义时间格式、字体和主题</summary>
 
-## 核心特性
-
-- **任务栏无感覆盖模式（默认开启）**
-  - 自动定位 Windows 11（UI Automation）与 Windows 10（`TrayClockWClass`）任务栏时钟区域并严丝合缝覆盖。
-  - 自动取样任务栏深/浅色背景，鼠标悬停高亮；任务栏自动隐藏或进入全屏游戏/视频时自动隐藏避让。
-  - **同步设置格式**：可开关是否与设置中的日期/时间格式、字体、字号和星期配置同步；文本较长时会自动微调字号，不遮挡旁边图标。
-  - **点击行为可选**：支持配置左键点击右下角时间后打开 **「北京时间日历」** 或 **「Windows 系统通知中心」**（托盘图标或右键菜单始终可打开日历）。
-- **悬浮吸附小卡片模式**
-  - 在右键菜单或设置中关闭「覆盖系统时间」后，可切回自由悬浮小卡片。
-  - 拖动到屏幕左、右、上边缘自动吸附；贴边后鼠标移开收成窄条，悬停自动展开。
-- **双语月历与完整设置**
-  - 内置 1900–2100 年离线农历与常见法定节假日/传统节日数据。
-  - 支持 **简体中文 / English**、**深色 / 浅色**主题、星期起始日、相邻月日期、ISO 周数、开机自动启动、Per-Monitor V2 高分屏缩放。
-
----
-
-## 上手使用
-
-### 1. 下载与升级
-
-**首次使用**：下载 [BeijingClock.exe](https://github.com/lincong1987/beijing-timer/releases/latest/download/BeijingClock.exe)，放入固定文件夹，双击运行。
-
-**从旧版升级**：右键托盘蓝钟图标，选择「退出」，用新版替换原位置的 `BeijingClock.exe`，再双击启动。原来的格式、主题和显示选项会自动保留。
-
-### 2. 常用操作
-
-| 操作 | 效果 |
-| :--- | :--- |
-| **左键点击右下角时间** | 根据设置打开 **北京时间日历** 或 **系统通知中心** |
-| **左键点击托盘蓝钟图标** | 打开或收起北京时间日历与设置 |
-| **右键时间区或托盘图标** | 切换「覆盖系统时间」、选择「点击时间打开」目标、打开设置或退出 |
-| **月历窗口操作** | 滚轮或方向键 `←` / `→` 翻月；点击顶部年份/月份可快速跳转；按住顶部日期栏可拖动 |
-| **呼出原生系统通知中心** | 任何时候按键盘 `Win + N`，或把「点击时间打开」设为系统通知中心 |
-
-### 3. 日期与时间格式符号
+例如，日期填 `yyyy-MM-dd`，时间填 `HH:mm`，就可以显示为 **2026-08-05** 和 **09:05**。注意：大写 `MM` 表示月份，小写 `mm` 表示分钟。
 
 | 符号 | 含义 | 示例 |
 | :--- | :--- | :--- |
@@ -99,26 +48,36 @@
 | `hh` / `h` | 12 小时制小时 | `10` / `9` |
 | `mm` / `ss` | 分钟 / 秒 | `05` / `30` |
 
-> 示例：`yy-MM-dd` + `HH:mm:ss`；搭配「小卡片显示星期」（不显示 / 简短 / 完整）使用。
+可以分别设置日期和时间的字体、字号，选择星期的显示方式（周一、星期一或不显示）。打开「同步设置格式」，任务栏时钟也会使用这些设置。
 
----
+设置里还可以切换简体中文和 English、深色和浅色主题，指定每周从哪一天开始，以及是否显示相邻月份的日期。
 
-## 配置与绿色卸载
+</details>
 
-- 所有配置保存在本地：`%APPDATA%\BeijingClock\settings.ini`
-- 若开启了「开机自动启动」，仅在当前用户注册表写入一项：`HKCU\Software\Microsoft\Windows\CurrentVersion\Run\BeijingClock`
-- 如需完全清理，关闭开机自启后直接删除程序文件和 `%APPDATA%\BeijingClock` 目录即可。
+## 常见问题
 
----
+**会影响电脑的时区或其他软件吗？**
 
-## 从源码编译与测试
+不会。小助手读取电脑的 UTC 时间，加上 8 小时来显示北京时间。比如北京已经是周一凌晨，当地还是周日，点开小助手看到的「今天」就是周一。其他软件仍按原来的系统设置运行。
 
-### 环境要求
-- Windows 10 / 11
-- Visual Studio 2022（C++ 桌面开发组件 + Windows SDK）
-- CMake >= 3.24
+**为什么全屏时看不到时钟？**
 
-### 编译与单元测试
+在任务栏模式下，时钟会随任务栏隐藏，也会在全屏播放视频或玩游戏时让出屏幕。退出全屏并显示任务栏后，就能再次看到它。
+
+**怎样升级并保留设置？**
+
+右键托盘里的蓝色时钟图标，选择「退出北京时间」。用下载的新版替换原位置的 `BeijingClock.exe`，再双击运行。设置保存在 `%APPDATA%\BeijingClock\settings.ini`。
+
+**怎样卸载？**
+
+先在设置里关闭「开机自动启动」并保存，再退出程序，删除 `BeijingClock.exe`。若还想清除设置，按 `Win + R`，输入 `%APPDATA%`，回车后删除其中的 `BeijingClock` 文件夹。
+
+## 开发与发布
+
+<details>
+<summary>从源码编译和运行测试（C++20 / Win32）</summary>
+
+在 Windows 10 或 11 上安装 Visual Studio 2022（「使用 C++ 的桌面开发」和 Windows SDK）及 CMake 3.24 或更高版本，然后在项目根目录运行：
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DBUILD_TESTING=ON
@@ -128,9 +87,10 @@ ctest --test-dir build -C Release --output-on-failure
 
 编译产物位于 `build/Release/BeijingClock.exe`。
 
----
+</details>
 
-## 目录结构
+<details>
+<summary>源码目录</summary>
 
 ```text
 .
@@ -158,14 +118,15 @@ ctest --test-dir build -C Release --output-on-failure
 └── .github/workflows/build.yml # CI 自动编译、测试与 Tag 发布工作流
 ```
 
----
+</details>
 
-## 版本管理与发布流程
+<details>
+<summary>发布新版本</summary>
 
 `CMakeLists.txt` 中的版本号用于生成 `version.h` 和 Windows 应用清单，并写入设置页、托盘提示以及程序的文件版本和产品版本。
 
 发布新版本只需三步：
-1. 修改 [`CMakeLists.txt`](CMakeLists.txt) 中的 `project(BeijingClock VERSION X.Y.Z ...)` 和 README 版本信息，在 [`CHANGELOG.md`](CHANGELOG.md) 中新增 `## [X.Y.Z] - YYYY-MM-DD` 章节。
+1. 修改 [`CMakeLists.txt`](CMakeLists.txt) 中的 `project(BeijingClock VERSION X.Y.Z ...)`，在 [`CHANGELOG.md`](CHANGELOG.md) 中新增 `## [X.Y.Z] - YYYY-MM-DD` 章节。
 2. 完成本地编译和测试，检查并提交本次变更，然后推送主分支：
    ```bash
    git push origin main
@@ -176,8 +137,6 @@ ctest --test-dir build -C Release --output-on-failure
    git push origin refs/tags/vX.Y.Z
    ```
 
----
+</details>
 
-## 开源协议
-
-基于 [MIT License](LICENSE) 开源。
+本项目采用 [MIT 许可证](LICENSE)。
